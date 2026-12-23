@@ -17,7 +17,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: git make zip
-          pacboy: gcc:p qt6-base:p qt6-svg:p qt6-tools:p qt6-translations:p libqalculate:p pkgconf:p ntldd:p
+          pacboy: gcc:p qt6-base:p qt6-svg:p qt6-tools:p qt6-translations:p libqalculate:p pkgconf:p ntldd:p python:p
       - name: Get matching source and patch it
         run: |
           V=$(pacman -Q mingw-w64-ucrt-x86_64-libqalculate | awk '{print $2}' | cut -d- -f1)
@@ -26,7 +26,7 @@ jobs:
           echo "libqalculate $V, qalculate-qt $TAG"
           git clone --depth 1 --branch "$TAG" https://github.com/Qalculate/qalculate-qt.git src-qt
           cp numlock/numlock.h src-qt/src/
-          cd src-qt && python3 ../numlock/patch.py || python ../numlock/patch.py
+          cd src-qt && python ../numlock/patch.py
       - name: Build
         run: |
           cd src-qt
