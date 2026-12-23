@@ -1,0 +1,60 @@
+name: Build Qalculate NumLock
+on:
+  push:
+    branches: [qalculate-numlock]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git make zip
+          pacboy: gcc:p qt6-base:p qt6-svg:p qt6-tools:p qt6-translations:p libqalculate:p pkgconf:p ntldd:p
+      - name: Get matching source and patch it
+        run: |
+          V=$(pacman -Q mingw-w64-ucrt-x86_64-libqalculate | awk '{print $2}' | cut -d- -f1)
+          M=${V%.*}
+          TAG=$(git ls-remote --tags --refs https://github.com/Qalculate/qalculate-qt.git "v$M*" | sed 's#.*/##' | sort -V | tail -1)
+          echo "libqalculate $V, qalculate-qt $TAG"
+          git clone --depth 1 --branch "$TAG" https://github.com/Qalculate/qalculate-qt.git src-qt
+          cp numlock/numlock.h src-qt/src/
+          cd src-qt && python3 ../numlock/patch.py || python ../numlock/patch.py
+      - name: Build
+        run: |
+          cd src-qt
+          qmake6 && make -j$(nproc) release || make -j$(nproc)
+      - name: Package
+        run: |
+          mkdir -p out/bin out/share
+          EXE=$(find src-qt -name qalculate-qt.exe | head -1)
+          cp "$EXE" out/bin/
+          windeployqt6 --release out/bin/qalculate-qt.exe
+          for f in out/bin/*.exe out/bin/*.dll out/bin/*/*.dll; do
+            ntldd -R "$f" | grep -i 'ucrt64' | awk '{print $3}'
+          done | sort -u | while read -r d; do cp -n "$(cygpath -u "$d")" out/bin/ || true; done
+          cp -r /ucrt64/share/qalculate out/share/
+          cp numlock/install.cmd out/
+          cp src-qt/COPYING out/
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          $p = Start-Process -FilePath out\bin\qalculate-qt.exe -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 20
+          if ($p.HasExited) { throw "calculator exited with code $($p.ExitCode)" }
+          Stop-Process -Id $p.Id
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          Compress-Archive -Path out\* -DestinationPath Qalculate-NumLock.zip
+          gh release create "numlock-$env:GITHUB_RUN_NUMBER" Qalculate-NumLock.zip --target $env:GITHUB_SHA --title "Qalculate! with NumLock" --notes "Unpack and run install.cmd. Source: branch qalculate-numlock. Based on Qalculate/qalculate-qt (GPL-2.0)."
